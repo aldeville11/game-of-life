@@ -3,12 +3,16 @@ import {
   Grid3X3,
   Pause,
   Play,
+  Redo2,
   Shuffle,
   Sparkles,
   StepForward,
   Trash2,
+  Undo2,
   Waves,
 } from 'lucide-react';
+import type { RuleId } from '../engine/rules.ts';
+import { RULE_MAP, RULES } from '../engine/rules.ts';
 import type {
   BoundaryMode,
   GridDimensions,
@@ -32,6 +36,7 @@ interface ControlPanelProps {
   speedFps: number;
   dimensions: GridDimensions;
   boundaryMode: BoundaryMode;
+  ruleId: RuleId;
   showGrid: boolean;
   showTrails: boolean;
   colorByAge: boolean;
@@ -40,13 +45,18 @@ interface ControlPanelProps {
   stampPatternId: PatternId;
   randomDensity: number;
   activePattern: PatternId | null;
+  canUndo: boolean;
+  canRedo: boolean;
   onTogglePlay: () => void;
   onStep: () => void;
   onClear: () => void;
   onRandomize: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
   onSpeedChange: (fps: number) => void;
   onResizeGrid: (cols: number, rows: number) => void;
   onBoundaryModeChange: (mode: BoundaryMode) => void;
+  onRuleChange: (rule: RuleId) => void;
   onShowGridChange: (show: boolean) => void;
   onShowTrailsChange: (show: boolean) => void;
   onColorByAgeChange: (color: boolean) => void;
@@ -62,6 +72,7 @@ export function ControlPanel({
   speedFps,
   dimensions,
   boundaryMode,
+  ruleId,
   showGrid,
   showTrails,
   colorByAge,
@@ -70,13 +81,18 @@ export function ControlPanel({
   stampPatternId,
   randomDensity,
   activePattern,
+  canUndo,
+  canRedo,
   onTogglePlay,
   onStep,
   onClear,
   onRandomize,
+  onUndo,
+  onRedo,
   onSpeedChange,
   onResizeGrid,
   onBoundaryModeChange,
+  onRuleChange,
   onShowGridChange,
   onShowTrailsChange,
   onColorByAgeChange,
@@ -88,6 +104,7 @@ export function ControlPanel({
 }: ControlPanelProps) {
   const intervalMs = Math.round(1000 / Math.max(1, speedFps));
   const theme = THEMES[themeId];
+  const activeRule = RULE_MAP[ruleId];
 
   return (
     <aside
@@ -95,28 +112,52 @@ export function ControlPanel({
       className="flex flex-col gap-2 rounded-xl border border-slate-800/90 bg-[#0b0f15] p-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.025)] lg:overflow-y-auto"
     >
       {/* Transport Controls */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-1.5">
           <h2 className="text-[11px] font-semibold tracking-[0.14em] text-slate-400 uppercase">
             Transport
           </h2>
-          <button
-            id="btn-open-rle"
-            type="button"
-            onClick={onOpenRLE}
-            title="Import or export Conway Life RLE patterns"
-            className="flex items-center gap-1 rounded border border-slate-700/80 bg-[#10161e] px-1.5 py-0.5 font-mono text-[9.5px] text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
-          >
-            <FileCode2 className="h-3 w-3" style={{ color: theme.swatch }} />
-            <span>RLE I/O</span>
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              id="btn-undo"
+              type="button"
+              disabled={!canUndo}
+              onClick={onUndo}
+              aria-label="Undo"
+              title="Undo (Ctrl+Z)"
+              className="rounded border border-slate-800 bg-[#10161e] p-1 text-slate-300 transition-colors hover:border-slate-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <Undo2 className="h-3 w-3" />
+            </button>
+            <button
+              id="btn-redo"
+              type="button"
+              disabled={!canRedo}
+              onClick={onRedo}
+              aria-label="Redo"
+              title="Redo (Ctrl+Shift+Z)"
+              className="rounded border border-slate-800 bg-[#10161e] p-1 text-slate-300 transition-colors hover:border-slate-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
+            >
+              <Redo2 className="h-3 w-3" />
+            </button>
+            <button
+              id="btn-open-rle"
+              type="button"
+              onClick={onOpenRLE}
+              title="Import or export Conway Life RLE patterns"
+              className="flex items-center gap-1 rounded border border-slate-700/80 bg-[#10161e] px-1.5 py-0.5 font-mono text-[9.5px] text-slate-300 transition-colors hover:border-slate-500 hover:text-white"
+            >
+              <FileCode2 className="h-3 w-3" style={{ color: theme.swatch }} />
+              <span>RLE</span>
+            </button>
+          </div>
         </div>
 
         <button
           id="btn-play-pause"
           type="button"
           onClick={onTogglePlay}
-          className="flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold tracking-wide transition-colors"
+          className="flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-1.5 text-sm font-semibold tracking-wide transition-colors"
           style={
             isRunning
               ? {
@@ -206,11 +247,6 @@ export function ControlPanel({
             onChange={(e) => onSpeedChange(Number(e.target.value))}
             className="retro-slider w-full"
           />
-          <div className="flex justify-between font-mono text-[9.5px] text-slate-500">
-            <span>{MIN_SPEED_FPS} fps</span>
-            <span>30 fps</span>
-            <span>{MAX_SPEED_FPS} fps</span>
-          </div>
         </div>
 
         <div className="space-y-0.5">
@@ -238,15 +274,28 @@ export function ControlPanel({
         </div>
       </div>
 
-      {/* Grid Size & Boundary */}
+      {/* Rule & Grid Size */}
       <div className="space-y-1.5 border-t border-slate-800/75 pt-2">
-        <div className="flex items-center justify-between">
-          <h2 className="text-[11px] font-semibold tracking-[0.14em] text-slate-400 uppercase">
-            Grid Size
-          </h2>
-          <span className="font-mono text-[10px] tabular-nums text-slate-400">
-            {dimensions.cols}×{dimensions.rows}
-          </span>
+        <div className="flex items-center justify-between gap-2">
+          <label
+            htmlFor="select-rule"
+            className="text-[11px] font-semibold tracking-[0.14em] text-slate-400 uppercase"
+          >
+            Rule
+          </label>
+          <select
+            id="select-rule"
+            value={ruleId}
+            onChange={(e) => onRuleChange(e.target.value as RuleId)}
+            title={activeRule.description}
+            className="rounded-md border border-slate-700/90 bg-[#0e141b] px-2 py-0.5 font-mono text-[11px] text-slate-100 focus:border-[var(--accent)] focus:outline-none"
+          >
+            {RULES.map((rule) => (
+              <option key={rule.id} value={rule.id}>
+                {rule.name} ({rule.notation})
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="grid grid-cols-3 gap-1.5">

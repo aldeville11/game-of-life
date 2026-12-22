@@ -1,9 +1,16 @@
-# Conway's Game of Life (v2)
+# Conway's Game of Life (v3)
 
-A high-performance, dark-mode retro-futuristic **Conway's Game of Life** web application built with **React**, **TypeScript**, **Tailwind CSS v4**, **HTML5 Canvas**, and **Vite**.
+A high-performance, dark-mode retro-futuristic **Conway's Game of Life & Cellular Automaton Studio** built with **React**, **TypeScript**, **Tailwind CSS v4**, **HTML5 Canvas**, and **Vite**.
 
 ## Features
 
+- **Alternate Cellular Automaton Rules (B/S Notation)**
+  - Fast `Uint8Array` lookup-table engine supporting **Conway (`B3/S23`)**, **HighLife (`B36/S23`)**, **Day & Night (`B3678/S34678`)**, **Seeds (`B2/S`)**, and **Maze (`B3/S12345`)**.
+  - RLE import/export preserves and automatically matches the active rule.
+- **Undo / Redo History**
+  - Up to `40` lightweight grid snapshots (`Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`) across draw strokes, stamps, steps, clear, seed, presets, RLE imports, grid resizes, and Play runs.
+- **PNG Snapshot Export**
+  - One-click **PNG** camera button in the canvas toolbar downloads the current viewport render as `game-of-life-<cols>x<rows>-gen-<N>.png`.
 - **Interactive HTML5 Canvas Grid**
   - Configurable grid size (`50×50`, `75×75`, `100×100` presets, or custom `20`–`150` rows/columns).
   - **Draw Mode (`D`)**: Desktop click & continuous drag-to-draw (with Bresenham line interpolation so fast drags never skip cells), plus mobile touch tap & drag support (`touch-action: none`).
@@ -11,13 +18,13 @@ A high-performance, dark-mode retro-futuristic **Conway's Game of Life** web app
   - **Zoom & Pan**: Cursor-anchored mouse-wheel zoom (`50%–600%`), `-` / `100%` / `+` / `Fit` buttons, and Pan tool (or hold `Shift + drag` / middle-click drag).
   - Crisp HiDPI (`devicePixelRatio`) rendering with an offscreen cached grid layer and viewport cell culling.
 - **RLE Import / Export**
-  - Standard Conway Life Run-Length Encoded (`.rle`) format with `#N`/`#C` metadata comments and `B3/S23` headers.
+  - Standard Conway Life Run-Length Encoded (`.rle`) format with `#N`/`#C` metadata comments and `B/S` rule headers.
   - Copy to clipboard, download `.rle`, paste RLE text, or load a `.rle` file from disk (auto-expanding the grid if needed).
 - **Phosphor Color Themes**
   - Instant switching between **Phosphor Mint**, **Amber CRT**, and **Radar Ice** themes (updates canvas cells, age buckets, phosphor trails, sliders, and UI accents).
 - **Zero-Bottleneck Simulation Engine**
   - Double-buffered `Uint8Array` grids stored in mutable React refs.
-  - `requestAnimationFrame` fixed-timestep loop with throttled React telemetry updates to maintain 60 FPS on `50×50` to `100×100` grids.
+  - `requestAnimationFrame` fixed-timestep loop with throttled React telemetry updates to maintain 60 FPS on `50×50` to `150×150` grids.
   - Toggleable boundary mode: **Wrap Edges** (toroidal) or **Solid Walls** (bounded).
 - **Simulation Controls & Telemetry**
   - Play / Pause (`Space`), Step +1 generation (`→` or `S`), Seed (`R`), and Clear (`C`).
@@ -32,17 +39,19 @@ A high-performance, dark-mode retro-futuristic **Conway's Game of Life** web app
 src/
   types/life.ts            # Strict types, theme palettes, camera & tool types
   engine/
-    simulation.ts          # Pure Uint8Array B3/S23 engine & buffer utilities
+    simulation.ts          # Pure Uint8Array cellular automaton engine
+    rules.ts               # B/S rule notation parser & Uint8Array lookup masks
     patterns.ts            # Classic pattern coordinate definitions
     rle.ts                 # RLE encode/decode codec & 90° rotation helper
     simulation.test.ts     # Vitest unit tests for Conway rules & patterns
+    rules.test.ts          # Vitest unit tests for HighLife, Seeds, Maze & parser
     rle.test.ts            # Vitest unit tests for RLE round-trips & rotation
   canvas/renderer.ts       # Cached Canvas 2D renderer, culling, themes & ghost preview
-  hooks/useGameOfLife.ts   # Ref-backed double-buffer loop, stamp & RLE handlers
+  hooks/useGameOfLife.ts   # Double-buffer loop, Undo/Redo stack, rules & RLE I/O
   components/
     StatsDashboard.tsx     # Generation, population, FPS, and tick ms bar
-    LifeCanvas.tsx         # Draw/Stamp/Pan tools, wheel zoom & pointer drawing
-    ControlPanel.tsx       # Transport, RLE trigger, sliders, themes & display toggles
+    LifeCanvas.tsx         # Draw/Stamp/Pan tools, wheel zoom & PNG export
+    ControlPanel.tsx       # Transport, Undo/Redo, RLE, Rule selector & themes
     PatternPresets.tsx     # 2x2 preset cards with SVG previews & Replace/Stamp toggle
     RLEModal.tsx           # Import/export RLE modal dialog
   App.tsx                  # Layout shell, theme CSS vars & global shortcuts

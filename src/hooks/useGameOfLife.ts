@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PATTERN_MAP } from '../engine/patterns.ts';
 import { decodeRLE, encodeRLE, getPatternBounds } from '../engine/rle.ts';
+import type { RuleId } from '../engine/rules.ts';
+import { findRuleIdByNotation, RULE_MAP } from '../engine/rules.ts';
 import {
   clearGrid,
   countPopulation,
@@ -32,6 +34,18 @@ import {
   MIN_SPEED_FPS,
 } from '../types/life.ts';
 
+const MAX_HISTORY_STEPS = 40;
+
+interface HistorySnapshot {
+  cols: number;
+  rows: number;
+  generation: number;
+  grid: Uint8Array;
+  age: Uint8Array;
+  ruleId: RuleId;
+  boundaryMode: BoundaryMode;
+}
+
 export interface GameOfLifeBuffers {
   current: Uint8Array;
   next: Uint8Array;
@@ -47,6 +61,8 @@ export interface ImportRLEResult {
   width: number;
   height: number;
   resized: boolean;
+  rule?: string;
+  matchedRuleId?: RuleId | null;
 }
 
 export interface UseGameOfLifeReturn {
@@ -54,6 +70,7 @@ export interface UseGameOfLifeReturn {
   isRunning: boolean;
   speedFps: number;
   boundaryMode: BoundaryMode;
+  ruleId: RuleId;
   showGrid: boolean;
   showTrails: boolean;
   colorByAge: boolean;
@@ -63,6 +80,8 @@ export interface UseGameOfLifeReturn {
   stampRotation: RotationQuarter;
   randomDensity: number;
   activePattern: PatternId | null;
+  canUndo: boolean;
+  canRedo: boolean;
   stats: SimulationStats;
   buffersRef: React.MutableRefObject<GameOfLifeBuffers>;
   hoverCellRef: React.MutableRefObject<CellCoord | null>;
@@ -79,10 +98,14 @@ export interface UseGameOfLifeReturn {
     anchorCol: number,
     anchorRow: number,
   ) => void;
+  pushUndoSnapshot: () => void;
+  undo: () => void;
+  redo: () => void;
   exportRLE: () => string;
   importRLE: (rawText: string) => ImportRLEResult;
   setSpeedFps: (fps: number) => void;
   setBoundaryMode: (mode: BoundaryMode) => void;
+  setRuleId: (rule: RuleId) => void;
   setShowGrid: (show: boolean) => void;
   setShowTrails: (show: boolean) => void;
   setColorByAge: (color: boolean) => void;
@@ -101,15 +124,15 @@ function clamp(val: number, min: number, max: number): number {
 }
 
 /**
- * Manages Conway's Game of Life using mutable Uint8Array double buffers inside refs.
- * The requestAnimationFrame loop mutates buffers and redraws the canvas directly,
- * throttling React state updates for telemetry stats to keep 60 FPS buttery smooth.
+ * Manages Conway's Game of Life (and B/S rule variants) using mutable Uint8Array
+ * double buffers inside refs, plus ref-backed Undo/Redo history snapshots.
  */
 export function useGameOfLife(): UseGameOfLifeReturn {
   const [dimensions, setDimensions] = useState<GridDimensions>(DEFAULT_GRID_SIZE);
   const [isRunning, setIsRunning] = useState(false);
   const [speedFps, setSpeedFpsState] = useState(DEFAULT_SPEED_FPS);
   const [boundaryMode, setBoundaryModeState] = useState<BoundaryMode>('wrap');
+  const [ruleId, setRuleIdState] = useState<RuleId>('conway');
   const [showGrid, setShowGridState] = useState(true);
   const [showTrails, setShowTrailsState] = useState(true);
   const [colorByAge, setColorByAgeState] = useState(true);
@@ -119,8 +142,9 @@ export function useGameOfLife(): UseGameOfLifeReturn {
   const [stampRotation, setStampRotationState] = useState<RotationQuarter>(0);
   const [randomDensity, setRandomDensityState] = useState(DEFAULT_RANDOM_DENSITY);
   const [activePattern, setActivePattern] = useState<PatternId | null>('gosper-gun');
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
 
-  // Initial seeded Gosper Glider Gun count without reading a ref during render
   const initialPop = PATTERN_MAP['gosper-gun'].cells.length;
   const buffersRef = useRef<GameOfLifeBuffers>({
     current: createGridBuffer(DEFAULT_GRID_SIZE.cols, DEFAULT_GRID_SIZE.rows),
@@ -144,10 +168,15 @@ export function useGameOfLife(): UseGameOfLifeReturn {
   const populationRef = useRef(initialPop);
   const speedFpsRef = useRef(DEFAULT_SPEED_FPS);
   const boundaryModeRef = useRef<BoundaryMode>('wrap');
+  const ruleIdRef = useRef<RuleId>('conway');
   const isRunningRef = useRef(false);
   const hoverCellRef = useRef<CellCoord | null>(null);
   const renderVersionRef = useRef(0);
   const renderCallbackRef = useRef<(() => void) | null>(null);
+
+  // Ref-backed Undo/Redo stacks (capped at MAX_HISTORY_STEPS)
+  const pastRef = useRef<HistorySnapshot[]>([]);
+  const futureRef = useRef<HistorySnapshot[]>([]);
 
   // Rolling telemetry trackers
   const smoothedTickMsRef = useRef(0);
@@ -160,6 +189,69 @@ export function useGameOfLife(): UseGameOfLifeReturn {
     renderVersionRef.current++;
     renderCallbackRef.current?.();
   }, []);
+
+  const syncHistoryFlags = useCallback(() => {
+    setCanUndo(pastRef.current.length > 0);
+    setCanRedo(futureRef.current.length > 0);
+  }, []);
+
+  const captureSnapshot = useCallback((): HistorySnapshot => {
+    const buf = buffersRef.current;
+    return {
+      cols: buf.cols,
+      rows: buf.rows,
+      generation: generationRef.current,
+      grid: new Uint8Array(buf.current),
+      age: new Uint8Array(buf.age),
+      ruleId: ruleIdRef.current,
+      boundaryMode: boundaryModeRef.current,
+    };
+  }, []);
+
+  const pushUndoSnapshot = useCallback(() => {
+    const snap = captureSnapshot();
+    const past = pastRef.current;
+    past.push(snap);
+    if (past.length > MAX_HISTORY_STEPS) {
+      past.shift();
+    }
+    futureRef.current.length = 0;
+    syncHistoryFlags();
+  }, [captureSnapshot, syncHistoryFlags]);
+
+  const restoreSnapshot = useCallback(
+    (snap: HistorySnapshot) => {
+      const prev = buffersRef.current;
+      const trails = createGridBuffer(snap.cols, snap.rows);
+      const next = createGridBuffer(snap.cols, snap.rows);
+      buffersRef.current = {
+        current: new Uint8Array(snap.grid),
+        next,
+        age: new Uint8Array(snap.age),
+        trails,
+        cols: snap.cols,
+        rows: snap.rows,
+      };
+      generationRef.current = snap.generation;
+      populationRef.current = countPopulation(snap.grid);
+      smoothedTickMsRef.current = 0;
+
+      if (prev.cols !== snap.cols || prev.rows !== snap.rows) {
+        setDimensions({ cols: snap.cols, rows: snap.rows });
+      }
+      if (ruleIdRef.current !== snap.ruleId) {
+        ruleIdRef.current = snap.ruleId;
+        setRuleIdState(snap.ruleId);
+      }
+      if (boundaryModeRef.current !== snap.boundaryMode) {
+        boundaryModeRef.current = snap.boundaryMode;
+        setBoundaryModeState(snap.boundaryMode);
+      }
+      setActivePattern(null);
+      requestDraw();
+    },
+    [requestDraw],
+  );
 
   useEffect(() => {
     if (initializedRef.current) return;
@@ -193,6 +285,8 @@ export function useGameOfLife(): UseGameOfLifeReturn {
 
   const performTick = useCallback(() => {
     const buf = buffersRef.current;
+    const activeRule =
+      ruleIdRef.current === 'conway' ? undefined : RULE_MAP[ruleIdRef.current];
     const t0 = performance.now();
     const { population } = stepGeneration(
       buf.current,
@@ -202,6 +296,7 @@ export function useGameOfLife(): UseGameOfLifeReturn {
       boundaryModeRef.current,
       buf.age,
       buf.trails,
+      activeRule,
     );
     const dt = performance.now() - t0;
 
@@ -279,24 +374,55 @@ export function useGameOfLife(): UseGameOfLifeReturn {
   }, []);
 
   const togglePlay = useCallback(() => {
-    setIsRunning((prev) => !prev);
-  }, []);
+    setIsRunning((prev) => {
+      if (!prev) {
+        pushUndoSnapshot();
+      }
+      return !prev;
+    });
+  }, [pushUndoSnapshot]);
 
   const pause = useCallback(() => {
     setIsRunning(false);
   }, []);
 
+  const undo = useCallback(() => {
+    const snap = pastRef.current.pop();
+    if (!snap) return;
+    setIsRunning(false);
+    isRunningRef.current = false;
+    futureRef.current.push(captureSnapshot());
+    restoreSnapshot(snap);
+    syncHistoryFlags();
+    pushStatsSnapshot(true);
+  }, [captureSnapshot, pushStatsSnapshot, restoreSnapshot, syncHistoryFlags]);
+
+  const redo = useCallback(() => {
+    const snap = futureRef.current.pop();
+    if (!snap) return;
+    setIsRunning(false);
+    isRunningRef.current = false;
+    pastRef.current.push(captureSnapshot());
+    restoreSnapshot(snap);
+    syncHistoryFlags();
+    pushStatsSnapshot(true);
+  }, [captureSnapshot, pushStatsSnapshot, restoreSnapshot, syncHistoryFlags]);
+
   const stepOnce = useCallback(() => {
     setIsRunning(false);
     isRunningRef.current = false;
+    pushUndoSnapshot();
     performTick();
     requestDraw();
     pushStatsSnapshot(true);
-  }, [performTick, pushStatsSnapshot, requestDraw]);
+  }, [performTick, pushStatsSnapshot, pushUndoSnapshot, requestDraw]);
 
   const clear = useCallback(() => {
     setIsRunning(false);
     isRunningRef.current = false;
+    if (populationRef.current > 0 || generationRef.current > 0) {
+      pushUndoSnapshot();
+    }
     const buf = buffersRef.current;
     clearGrid(buf.current, buf.age, buf.trails);
     generationRef.current = 0;
@@ -305,10 +431,11 @@ export function useGameOfLife(): UseGameOfLifeReturn {
     setActivePattern(null);
     requestDraw();
     pushStatsSnapshot(true);
-  }, [pushStatsSnapshot, requestDraw]);
+  }, [pushStatsSnapshot, pushUndoSnapshot, requestDraw]);
 
   const randomize = useCallback(
     (densityOverride?: number) => {
+      pushUndoSnapshot();
       const targetDensity = densityOverride ?? randomDensity;
       const buf = buffersRef.current;
       const pop = randomizeGrid(buf.current, targetDensity, buf.age, buf.trails);
@@ -319,7 +446,7 @@ export function useGameOfLife(): UseGameOfLifeReturn {
       requestDraw();
       pushStatsSnapshot(true);
     },
-    [pushStatsSnapshot, randomDensity, requestDraw],
+    [pushStatsSnapshot, pushUndoSnapshot, randomDensity, requestDraw],
   );
 
   const resizeGrid = useCallback(
@@ -331,6 +458,7 @@ export function useGameOfLife(): UseGameOfLifeReturn {
         return;
       }
 
+      pushUndoSnapshot();
       const current = resizeGridBuffer(prev.current, prev.cols, prev.rows, cols, rows);
       const age = resizeGridBuffer(prev.age, prev.cols, prev.rows, cols, rows);
       const trails = resizeGridBuffer(prev.trails, prev.cols, prev.rows, cols, rows);
@@ -342,7 +470,7 @@ export function useGameOfLife(): UseGameOfLifeReturn {
       requestDraw();
       pushStatsSnapshot(true);
     },
-    [pushStatsSnapshot, requestDraw],
+    [pushStatsSnapshot, pushUndoSnapshot, requestDraw],
   );
 
   const loadPattern = useCallback(
@@ -350,6 +478,7 @@ export function useGameOfLife(): UseGameOfLifeReturn {
       const pattern = PATTERN_MAP[patternId];
       setIsRunning(false);
       isRunningRef.current = false;
+      pushUndoSnapshot();
 
       let buf = buffersRef.current;
       if (buf.cols < pattern.minCols || buf.rows < pattern.minRows) {
@@ -381,7 +510,7 @@ export function useGameOfLife(): UseGameOfLifeReturn {
       requestDraw();
       pushStatsSnapshot(true);
     },
-    [pushStatsSnapshot, requestDraw],
+    [pushStatsSnapshot, pushUndoSnapshot, requestDraw],
   );
 
   const stampCellsAt = useCallback(
@@ -391,6 +520,7 @@ export function useGameOfLife(): UseGameOfLifeReturn {
       anchorRow: number,
     ) => {
       if (cells.length === 0) return;
+      pushUndoSnapshot();
       const buf = buffersRef.current;
       const pop = stampPattern(buf.current, buf.cols, buf.rows, cells, {
         clearFirst: false,
@@ -404,18 +534,19 @@ export function useGameOfLife(): UseGameOfLifeReturn {
       requestDraw();
       pushStatsSnapshot(true);
     },
-    [pushStatsSnapshot, requestDraw],
+    [pushStatsSnapshot, pushUndoSnapshot, requestDraw],
   );
 
   const exportRLE = useCallback((): string => {
     const buf = buffersRef.current;
+    const rule = RULE_MAP[ruleIdRef.current];
     const name = activePattern
       ? PATTERN_MAP[activePattern].name
-      : `Game of Life (${buf.cols}x${buf.rows}, Gen ${generationRef.current})`;
+      : `${rule.name} (${buf.cols}x${buf.rows}, Gen ${generationRef.current})`;
     return encodeRLE(buf.current, buf.cols, buf.rows, {
       name,
-      comment: `Exported from Game of Life v2 · Pop ${populationRef.current}`,
-      rule: 'B3/S23',
+      comment: `Exported from Game of Life v3 · Pop ${populationRef.current}`,
+      rule: rule.notation,
     });
   }, [activePattern]);
 
@@ -428,6 +559,13 @@ export function useGameOfLife(): UseGameOfLifeReturn {
 
       setIsRunning(false);
       isRunningRef.current = false;
+      pushUndoSnapshot();
+
+      const matchedRuleId = findRuleIdByNotation(decoded.rule);
+      if (matchedRuleId) {
+        ruleIdRef.current = matchedRuleId;
+        setRuleIdState(matchedRuleId);
+      }
 
       let buf = buffersRef.current;
       let resized = false;
@@ -466,9 +604,11 @@ export function useGameOfLife(): UseGameOfLifeReturn {
         width: bounds.width,
         height: bounds.height,
         resized,
+        rule: decoded.rule,
+        matchedRuleId,
       };
     },
-    [pushStatsSnapshot, requestDraw],
+    [pushStatsSnapshot, pushUndoSnapshot, requestDraw],
   );
 
   const setSpeedFps = useCallback((fps: number) => {
@@ -485,6 +625,11 @@ export function useGameOfLife(): UseGameOfLifeReturn {
     },
     [requestDraw],
   );
+
+  const setRuleId = useCallback((rule: RuleId) => {
+    ruleIdRef.current = rule;
+    setRuleIdState(rule);
+  }, []);
 
   const setShowGrid = useCallback(
     (show: boolean) => {
@@ -573,6 +718,7 @@ export function useGameOfLife(): UseGameOfLifeReturn {
     isRunning,
     speedFps,
     boundaryMode,
+    ruleId,
     showGrid,
     showTrails,
     colorByAge,
@@ -582,6 +728,8 @@ export function useGameOfLife(): UseGameOfLifeReturn {
     stampRotation,
     randomDensity,
     activePattern,
+    canUndo,
+    canRedo,
     stats,
     buffersRef,
     hoverCellRef,
@@ -594,10 +742,14 @@ export function useGameOfLife(): UseGameOfLifeReturn {
     randomize,
     loadPattern,
     stampCellsAt,
+    pushUndoSnapshot,
+    undo,
+    redo,
     exportRLE,
     importRLE,
     setSpeedFps,
     setBoundaryMode,
+    setRuleId,
     setShowGrid,
     setShowTrails,
     setColorByAge,

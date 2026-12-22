@@ -1,4 +1,5 @@
 import type { BoundaryMode } from '../types/life.ts';
+import type { RuleDefinition } from './rules.ts';
 
 /**
  * Result returned by advancing one generation.
@@ -140,9 +141,12 @@ export function stepGeneration(
   boundaryMode: BoundaryMode,
   age?: Uint8Array,
   trails?: Uint8Array,
+  rule?: Pick<RuleDefinition, 'birth' | 'survive'>,
 ): StepResult {
   let population = 0;
   let changed = false;
+  const birth = rule?.birth;
+  const survive = rule?.survive;
 
   if (boundaryMode === 'wrap') {
     for (let r = 0; r < rows; r++) {
@@ -167,13 +171,17 @@ export function stepGeneration(
         const idx = currRow + c;
         const alive = current[idx];
         const nextAlive =
-          alive === 1
-            ? neighbors === 2 || neighbors === 3
-              ? 1
-              : 0
-            : neighbors === 3
-              ? 1
-              : 0;
+          birth && survive
+            ? alive === 1
+              ? survive[neighbors]
+              : birth[neighbors]
+            : alive === 1
+              ? neighbors === 2 || neighbors === 3
+                ? 1
+                : 0
+              : neighbors === 3
+                ? 1
+                : 0;
 
         next[idx] = nextAlive;
         if (nextAlive === 1) {
@@ -232,13 +240,17 @@ export function stepGeneration(
         const idx = currRow + c;
         const alive = current[idx];
         const nextAlive =
-          alive === 1
-            ? neighbors === 2 || neighbors === 3
-              ? 1
-              : 0
-            : neighbors === 3
-              ? 1
-              : 0;
+          birth && survive
+            ? alive === 1
+              ? survive[neighbors]
+              : birth[neighbors]
+            : alive === 1
+              ? neighbors === 2 || neighbors === 3
+                ? 1
+                : 0
+              : neighbors === 3
+                ? 1
+                : 0;
 
         next[idx] = nextAlive;
         if (nextAlive === 1) {

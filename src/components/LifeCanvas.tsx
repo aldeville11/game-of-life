@@ -1,4 +1,6 @@
 import {
+  Camera,
+  Check,
   Hand,
   Maximize2,
   Pencil,
@@ -33,6 +35,7 @@ import { MAX_ZOOM, MIN_ZOOM, THEMES } from '../types/life.ts';
 interface LifeCanvasProps {
   dimensions: GridDimensions;
   boundaryMode: BoundaryMode;
+  generation: number;
   showGrid: boolean;
   showTrails: boolean;
   colorByAge: boolean;
@@ -45,6 +48,7 @@ interface LifeCanvasProps {
   setRenderCallback: (fn: (() => void) | null) => void;
   onToolModeChange: (mode: ToolMode) => void;
   onRotateStamp: () => void;
+  onStrokeStart: () => void;
   onStampCells: (
     cells: ReadonlyArray<readonly [number, number]>,
     anchorCol: number,
@@ -91,6 +95,7 @@ function forEachLineCell(
 export function LifeCanvas({
   dimensions,
   boundaryMode,
+  generation,
   showGrid,
   showTrails,
   colorByAge,
@@ -103,6 +108,7 @@ export function LifeCanvas({
   setRenderCallback,
   onToolModeChange,
   onRotateStamp,
+  onStrokeStart,
   onStampCells,
   readCellAlive,
   paintCell,
@@ -146,6 +152,7 @@ export function LifeCanvas({
   const [hoverLabel, setHoverLabel] = useState<string | null>(null);
   const [zoomPct, setZoomPct] = useState(100);
   const [isPanningVisual, setIsPanningVisual] = useState(false);
+  const [snapshotSaved, setSnapshotSaved] = useState(false);
 
   const rotatedStampCells = useMemo(
     () => rotatePatternCells(PATTERN_MAP[stampPatternId].cells, stampRotation),
@@ -404,6 +411,7 @@ export function LifeCanvas({
       }
 
       e.currentTarget.setPointerCapture(e.pointerId);
+      onStrokeStart();
       const nextAlive = !readCellAlive(cell.col, cell.row);
       interactionRef.current = {
         mode: 'draw',
@@ -424,11 +432,28 @@ export function LifeCanvas({
       getCellFromEvent,
       hoverCellRef,
       onStampCells,
+      onStrokeStart,
       paintCell,
       readCellAlive,
       toolMode,
     ],
   );
+
+  const handleExportPng = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `game-of-life-${dimensions.cols}x${dimensions.rows}-gen-${generation}.png`;
+      link.click();
+      URL.revokeObjectURL(url);
+      setSnapshotSaved(true);
+      window.setTimeout(() => setSnapshotSaved(false), 1600);
+    }, 'image/png');
+  }, [dimensions.cols, dimensions.rows, generation]);
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -632,6 +657,27 @@ export function LifeCanvas({
               <Maximize2 className="h-3 w-3" />
             </button>
           </div>
+
+          <button
+            id="btn-export-png"
+            type="button"
+            aria-label="Export PNG snapshot"
+            title="Download PNG snapshot of canvas"
+            onClick={handleExportPng}
+            className="flex items-center gap-1 rounded-md border border-slate-800 bg-[#070a0e] px-1.5 py-1 text-[10px] text-slate-300 transition-colors hover:border-slate-600 hover:text-white"
+          >
+            {snapshotSaved ? (
+              <>
+                <Check className="h-3 w-3" style={{ color: theme.swatch }} />
+                <span className="hidden sm:inline" style={{ color: theme.swatch }}>Saved</span>
+              </>
+            ) : (
+              <>
+                <Camera className="h-3 w-3" />
+                <span className="hidden sm:inline">PNG</span>
+              </>
+            )}
+          </button>
 
           <span
             id="canvas-cursor-coords"

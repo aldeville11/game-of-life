@@ -3,6 +3,7 @@ import { ControlPanel } from './components/ControlPanel.tsx';
 import { LifeCanvas } from './components/LifeCanvas.tsx';
 import { RLEModal } from './components/RLEModal.tsx';
 import { StatsDashboard } from './components/StatsDashboard.tsx';
+import { RULE_MAP } from './engine/rules.ts';
 import { useGameOfLife } from './hooks/useGameOfLife.ts';
 import type { PatternId } from './types/life.ts';
 import { THEMES } from './types/life.ts';
@@ -16,15 +17,19 @@ export function App() {
     stepOnce,
     randomize,
     clear,
+    undo,
+    redo,
     rotateStamp,
     setToolMode,
     setStampPatternId,
     loadPattern,
     toolMode,
     themeId,
+    ruleId,
   } = game;
 
   const theme = THEMES[themeId];
+  const activeRule = RULE_MAP[ruleId];
 
   // Global keyboard shortcuts (ignored when typing inside inputs/modals)
   useEffect(() => {
@@ -37,25 +42,42 @@ export function App() {
       }
 
       const key = e.key.toLowerCase();
+      const mod = e.metaKey || e.ctrlKey;
+
+      if (mod && key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          redo();
+        } else {
+          undo();
+        }
+        return;
+      }
+      if (mod && key === 'y') {
+        e.preventDefault();
+        redo();
+        return;
+      }
+
       if (e.code === 'Space') {
         e.preventDefault();
         togglePlay();
       } else if (e.key === 'ArrowRight' || key === 's') {
         e.preventDefault();
         stepOnce();
-      } else if (key === 'r' && !e.metaKey && !e.ctrlKey) {
+      } else if (key === 'r' && !mod) {
         e.preventDefault();
         randomize();
-      } else if (key === 'c' && !e.metaKey && !e.ctrlKey) {
+      } else if (key === 'c' && !mod) {
         e.preventDefault();
         clear();
-      } else if (key === 't' && !e.metaKey && !e.ctrlKey) {
+      } else if (key === 't' && !mod) {
         e.preventDefault();
         rotateStamp();
-      } else if (key === 'd' && !e.metaKey && !e.ctrlKey) {
+      } else if (key === 'd' && !mod) {
         e.preventDefault();
         setToolMode('draw');
-      } else if (key === 'p' && !e.metaKey && !e.ctrlKey) {
+      } else if (key === 'p' && !mod) {
         e.preventDefault();
         setToolMode('stamp');
       }
@@ -63,7 +85,7 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [rleOpen, togglePlay, stepOnce, randomize, clear, rotateStamp, setToolMode]);
+  }, [rleOpen, togglePlay, stepOnce, randomize, clear, undo, redo, rotateStamp, setToolMode]);
 
   const handleSelectPattern = useCallback(
     (id: PatternId) => {
@@ -115,11 +137,11 @@ export function App() {
                 <h1 className="text-base font-bold tracking-[0.04em] text-slate-100 sm:text-lg">
                   Game of Life{' '}
                   <span className="font-mono text-xs font-medium text-slate-500">
-                    // v2
+                    // v3
                   </span>
                 </h1>
                 <p className="font-mono text-[10px] text-slate-400 sm:text-[11px]">
-                  Conway B3/S23 · Uint8Array Engine
+                  {activeRule.name} {activeRule.notation} · Uint8Array Engine
                 </p>
               </div>
             </div>
@@ -168,6 +190,7 @@ export function App() {
             <LifeCanvas
               dimensions={game.dimensions}
               boundaryMode={game.boundaryMode}
+              generation={game.stats.generation}
               showGrid={game.showGrid}
               showTrails={game.showTrails}
               colorByAge={game.colorByAge}
@@ -180,6 +203,7 @@ export function App() {
               setRenderCallback={game.setRenderCallback}
               onToolModeChange={game.setToolMode}
               onRotateStamp={game.rotateStamp}
+              onStrokeStart={game.pushUndoSnapshot}
               onStampCells={game.stampCellsAt}
               readCellAlive={game.readCellAlive}
               paintCell={game.paintCell}
@@ -191,6 +215,7 @@ export function App() {
             speedFps={game.speedFps}
             dimensions={game.dimensions}
             boundaryMode={game.boundaryMode}
+            ruleId={game.ruleId}
             showGrid={game.showGrid}
             showTrails={game.showTrails}
             colorByAge={game.colorByAge}
@@ -199,13 +224,18 @@ export function App() {
             stampPatternId={game.stampPatternId}
             randomDensity={game.randomDensity}
             activePattern={game.activePattern}
+            canUndo={game.canUndo}
+            canRedo={game.canRedo}
             onTogglePlay={game.togglePlay}
             onStep={game.stepOnce}
             onClear={game.clear}
             onRandomize={() => game.randomize()}
+            onUndo={game.undo}
+            onRedo={game.redo}
             onSpeedChange={game.setSpeedFps}
             onResizeGrid={game.resizeGrid}
             onBoundaryModeChange={game.setBoundaryMode}
+            onRuleChange={game.setRuleId}
             onShowGridChange={game.setShowGrid}
             onShowTrailsChange={game.setShowTrails}
             onColorByAgeChange={game.setColorByAge}
