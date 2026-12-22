@@ -10,6 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "bench": "node scripts/benchmark.ts",
+    "start": "node server.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
