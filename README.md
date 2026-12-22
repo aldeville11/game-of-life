@@ -84,4 +84,4 @@ This repository includes ready-to-use static hosting configs:
 
 - **Vercel** (`vercel.json`) — Import the repo in Vercel and deploy (zero extra config).
 - **Netlify** (`netlify.toml`) — Connect the repo in Netlify (Node 22, publishes `dist/`).
-- **GitHub Pages** (`.github/workflows/deploy-pages.yml`) — Enable *Settings → Pages → Source: GitHub Actions* and push to `main`. Relative asset paths (`base: './'`) work on both root domains and project subpaths.
+- **GitHub Pages** (`.github/workflows/deploy-pages.yml`) — CI (test, lint, build) runs on every push and PR. To also auto-deploy to GitHub Pages, enable *Settings → Pages → Source: GitHub Actions* and set the repo variable `ENABLE_GITHUB_PAGES=true` (or trigger the workflow manually via `workflow_dispatch`). Relative asset paths (`base: './'`) work on both root domains and project subpaths.
