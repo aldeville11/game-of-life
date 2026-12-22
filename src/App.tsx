@@ -3,7 +3,6 @@ import { ControlPanel } from './components/ControlPanel.tsx';
 import { LifeCanvas } from './components/LifeCanvas.tsx';
 import { RLEModal } from './components/RLEModal.tsx';
 import { StatsDashboard } from './components/StatsDashboard.tsx';
-import { RULE_MAP } from './engine/rules.ts';
 import { useGameOfLife } from './hooks/useGameOfLife.ts';
 import type { PatternId } from './types/life.ts';
 import { THEMES } from './types/life.ts';
@@ -25,11 +24,10 @@ export function App() {
     loadPattern,
     toolMode,
     themeId,
-    ruleId,
+    activeRule,
   } = game;
 
   const theme = THEMES[themeId];
-  const activeRule = RULE_MAP[ruleId];
 
   // Global keyboard shortcuts (ignored when typing inside inputs/modals)
   useEffect(() => {
@@ -137,7 +135,7 @@ export function App() {
                 <h1 className="text-base font-bold tracking-[0.04em] text-slate-100 sm:text-lg">
                   Game of Life{' '}
                   <span className="font-mono text-xs font-medium text-slate-500">
-                    // v3
+                    // v4
                   </span>
                 </h1>
                 <p className="font-mono text-[10px] text-slate-400 sm:text-[11px]">
@@ -204,6 +202,7 @@ export function App() {
               onToolModeChange={game.setToolMode}
               onRotateStamp={game.rotateStamp}
               onStrokeStart={game.pushUndoSnapshot}
+              onShareLink={game.createShareLink}
               onStampCells={game.stampCellsAt}
               readCellAlive={game.readCellAlive}
               paintCell={game.paintCell}
@@ -215,7 +214,10 @@ export function App() {
             speedFps={game.speedFps}
             dimensions={game.dimensions}
             boundaryMode={game.boundaryMode}
-            ruleId={game.ruleId}
+            ruleSelection={game.ruleSelection}
+            customRuleNotation={game.customRuleNotation}
+            customRuleError={game.customRuleError}
+            activeRule={game.activeRule}
             showGrid={game.showGrid}
             showTrails={game.showTrails}
             colorByAge={game.colorByAge}
@@ -235,7 +237,8 @@ export function App() {
             onSpeedChange={game.setSpeedFps}
             onResizeGrid={game.resizeGrid}
             onBoundaryModeChange={game.setBoundaryMode}
-            onRuleChange={game.setRuleId}
+            onRuleSelectionChange={game.setRuleSelection}
+            onCustomRuleChange={game.setCustomRuleNotation}
             onShowGridChange={game.setShowGrid}
             onShowTrailsChange={game.setShowTrails}
             onColorByAgeChange={game.setColorByAge}

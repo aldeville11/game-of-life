@@ -5,6 +5,7 @@ import {
   Maximize2,
   Pencil,
   RotateCw,
+  Share2,
   Stamp,
   ZoomIn,
   ZoomOut,
@@ -49,6 +50,7 @@ interface LifeCanvasProps {
   onToolModeChange: (mode: ToolMode) => void;
   onRotateStamp: () => void;
   onStrokeStart: () => void;
+  onShareLink: () => string;
   onStampCells: (
     cells: ReadonlyArray<readonly [number, number]>,
     anchorCol: number,
@@ -109,6 +111,7 @@ export function LifeCanvas({
   onToolModeChange,
   onRotateStamp,
   onStrokeStart,
+  onShareLink,
   onStampCells,
   readCellAlive,
   paintCell,
@@ -153,6 +156,7 @@ export function LifeCanvas({
   const [zoomPct, setZoomPct] = useState(100);
   const [isPanningVisual, setIsPanningVisual] = useState(false);
   const [snapshotSaved, setSnapshotSaved] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
 
   const rotatedStampCells = useMemo(
     () => rotatePatternCells(PATTERN_MAP[stampPatternId].cells, stampRotation),
@@ -455,6 +459,17 @@ export function LifeCanvas({
     }, 'image/png');
   }, [dimensions.cols, dimensions.rows, generation]);
 
+  const handleShare = useCallback(async () => {
+    const shareUrl = onShareLink();
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      // URL hash is still updated via history.replaceState even if clipboard is denied
+    }
+    setShareCopied(true);
+    window.setTimeout(() => setShareCopied(false), 1800);
+  }, [onShareLink]);
+
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
       const state = interactionRef.current;
@@ -675,6 +690,27 @@ export function LifeCanvas({
               <>
                 <Camera className="h-3 w-3" />
                 <span className="hidden sm:inline">PNG</span>
+              </>
+            )}
+          </button>
+
+          <button
+            id="btn-share-link"
+            type="button"
+            aria-label="Copy shareable pattern link"
+            title="Update URL and copy shareable pattern link"
+            onClick={handleShare}
+            className="flex items-center gap-1 rounded-md border border-slate-800 bg-[#070a0e] px-1.5 py-1 text-[10px] text-slate-300 transition-colors hover:border-slate-600 hover:text-white"
+          >
+            {shareCopied ? (
+              <>
+                <Check className="h-3 w-3" style={{ color: theme.swatch }} />
+                <span className="hidden sm:inline" style={{ color: theme.swatch }}>Copied</span>
+              </>
+            ) : (
+              <>
+                <Share2 className="h-3 w-3" />
+                <span className="hidden sm:inline">Share</span>
               </>
             )}
           </button>

@@ -11,8 +11,8 @@ import {
   Undo2,
   Waves,
 } from 'lucide-react';
-import type { RuleId } from '../engine/rules.ts';
-import { RULE_MAP, RULES } from '../engine/rules.ts';
+import type { RuleDefinition, RuleSelection } from '../engine/rules.ts';
+import { RULES } from '../engine/rules.ts';
 import type {
   BoundaryMode,
   GridDimensions,
@@ -36,7 +36,10 @@ interface ControlPanelProps {
   speedFps: number;
   dimensions: GridDimensions;
   boundaryMode: BoundaryMode;
-  ruleId: RuleId;
+  ruleSelection: RuleSelection;
+  customRuleNotation: string;
+  customRuleError: string | null;
+  activeRule: RuleDefinition;
   showGrid: boolean;
   showTrails: boolean;
   colorByAge: boolean;
@@ -56,7 +59,8 @@ interface ControlPanelProps {
   onSpeedChange: (fps: number) => void;
   onResizeGrid: (cols: number, rows: number) => void;
   onBoundaryModeChange: (mode: BoundaryMode) => void;
-  onRuleChange: (rule: RuleId) => void;
+  onRuleSelectionChange: (rule: RuleSelection) => void;
+  onCustomRuleChange: (notation: string) => void;
   onShowGridChange: (show: boolean) => void;
   onShowTrailsChange: (show: boolean) => void;
   onColorByAgeChange: (color: boolean) => void;
@@ -72,7 +76,10 @@ export function ControlPanel({
   speedFps,
   dimensions,
   boundaryMode,
-  ruleId,
+  ruleSelection,
+  customRuleNotation,
+  customRuleError,
+  activeRule,
   showGrid,
   showTrails,
   colorByAge,
@@ -92,7 +99,8 @@ export function ControlPanel({
   onSpeedChange,
   onResizeGrid,
   onBoundaryModeChange,
-  onRuleChange,
+  onRuleSelectionChange,
+  onCustomRuleChange,
   onShowGridChange,
   onShowTrailsChange,
   onColorByAgeChange,
@@ -104,7 +112,6 @@ export function ControlPanel({
 }: ControlPanelProps) {
   const intervalMs = Math.round(1000 / Math.max(1, speedFps));
   const theme = THEMES[themeId];
-  const activeRule = RULE_MAP[ruleId];
 
   return (
     <aside
@@ -285,8 +292,8 @@ export function ControlPanel({
           </label>
           <select
             id="select-rule"
-            value={ruleId}
-            onChange={(e) => onRuleChange(e.target.value as RuleId)}
+            value={ruleSelection}
+            onChange={(e) => onRuleSelectionChange(e.target.value as RuleSelection)}
             title={activeRule.description}
             className="rounded-md border border-slate-700/90 bg-[#0e141b] px-2 py-0.5 font-mono text-[11px] text-slate-100 focus:border-[var(--accent)] focus:outline-none"
           >
@@ -295,8 +302,50 @@ export function ControlPanel({
                 {rule.name} ({rule.notation})
               </option>
             ))}
+            <option value="custom">Custom B/S…</option>
           </select>
         </div>
+
+        {ruleSelection === 'custom' && (
+          <div className="space-y-1">
+            <div className="flex items-center gap-1.5">
+              <input
+                id="input-custom-rule"
+                type="text"
+                value={customRuleNotation}
+                onChange={(e) => onCustomRuleChange(e.target.value)}
+                placeholder="B368/S245 or 245/368"
+                aria-label="Custom B/S rule notation"
+                aria-invalid={Boolean(customRuleError)}
+                className={`w-full rounded-md border bg-[#070a0e] px-2 py-1 font-mono text-[11px] text-slate-100 placeholder:text-slate-600 focus:outline-none ${
+                  customRuleError
+                    ? 'border-rose-500/70 focus:border-rose-400'
+                    : 'border-slate-700/90 focus:border-[var(--accent)]'
+                }`}
+              />
+              {!customRuleError && (
+                <span
+                  id="custom-rule-active-badge"
+                  className="shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9.5px]"
+                  style={{
+                    borderColor: `${theme.swatch}55`,
+                    color: theme.swatch,
+                  }}
+                >
+                  {activeRule.notation}
+                </span>
+              )}
+            </div>
+            {customRuleError && (
+              <p
+                id="custom-rule-error"
+                className="font-mono text-[9.5px] leading-tight text-rose-300"
+              >
+                {customRuleError}
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-3 gap-1.5">
           {GRID_PRESETS.map((preset) => {

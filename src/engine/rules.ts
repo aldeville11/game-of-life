@@ -97,6 +97,8 @@ export const RULE_MAP: Record<RuleId, RuleDefinition> = RULES.reduce(
   {} as Record<RuleId, RuleDefinition>,
 );
 
+export type RuleSelection = RuleId | 'custom';
+
 /**
  * Matches a rule notation string to a built-in RuleId if possible.
  */
@@ -107,5 +109,39 @@ export function findRuleIdByNotation(notation: string): RuleId | null {
     return found ? found.id : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Builds a RuleDefinition from an arbitrary B/S (or S/B) notation string.
+ * Throws a descriptive Error if the notation is empty or invalid.
+ */
+export function createCustomRule(notation: string): RuleDefinition {
+  const parsed = parseRuleNotation(notation);
+  return {
+    id: 'conway',
+    name: 'Custom',
+    notation: parsed.normalized,
+    description: `Custom rule (${parsed.normalized}).`,
+    birth: parsed.birth,
+    survive: parsed.survive,
+  };
+}
+
+/**
+ * Resolves either a built-in RuleId or a custom notation into a RuleDefinition.
+ * Falls back safely to Conway if a custom notation is malformed.
+ */
+export function resolveRule(
+  selection: RuleSelection,
+  customNotation: string,
+): RuleDefinition {
+  if (selection !== 'custom') {
+    return RULE_MAP[selection];
+  }
+  try {
+    return createCustomRule(customNotation);
+  } catch {
+    return RULE_MAP.conway;
   }
 }

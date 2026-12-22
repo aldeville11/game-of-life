@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { findRuleIdByNotation, parseRuleNotation, RULE_MAP, RULES } from './rules.ts';
+import {
+  createCustomRule,
+  findRuleIdByNotation,
+  parseRuleNotation,
+  resolveRule,
+  RULE_MAP,
+  RULES,
+} from './rules.ts';
 import { createGridBuffer, getCell, setCell, stepGeneration } from './simulation.ts';
 
 describe('B/S Rule parser & presets', () => {
@@ -82,5 +89,21 @@ describe('B/S Rule parser & presets', () => {
     expect(getCell(next, 2, 2, cols, rows)).toBe(1);
 
     expect(RULES.length).toBe(5);
+  });
+
+  it('builds and resolves custom B/S rules with safe fallback', () => {
+    const custom = createCustomRule('245/368');
+    expect(custom.name).toBe('Custom');
+    expect(custom.notation).toBe('B368/S245');
+    expect(custom.birth[3]).toBe(1);
+    expect(custom.birth[6]).toBe(1);
+    expect(custom.birth[8]).toBe(1);
+    expect(custom.survive[2]).toBe(1);
+    expect(custom.survive[4]).toBe(1);
+    expect(custom.survive[5]).toBe(1);
+
+    expect(resolveRule('custom', 'B368/S245').notation).toBe('B368/S245');
+    expect(resolveRule('custom', 'invalid').notation).toBe('B3/S23');
+    expect(resolveRule('highlife', 'B1/S1').notation).toBe('B36/S23');
   });
 });

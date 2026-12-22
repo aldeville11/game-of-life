@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PATTERN_MAP } from '../engine/patterns.ts';
 import { decodeRLE, encodeRLE, getPatternBounds } from '../engine/rle.ts';
-import type { RuleId } from '../engine/rules.ts';
-import { findRuleIdByNotation, RULE_MAP } from '../engine/rules.ts';
+import type { RuleDefinition, RuleSelection } from '../engine/rules.ts';
+import {
+  createCustomRule,
+  findRuleIdByNotation,
+  resolveRule,
+  RULE_MAP,
+} from '../engine/rules.ts';
+import { buildShareUrl, decodeShareHash } from '../engine/shareUrl.ts';
 import {
   clearGrid,
   countPopulation,
@@ -35,6 +41,7 @@ import {
 } from '../types/life.ts';
 
 const MAX_HISTORY_STEPS = 40;
+const DEFAULT_CUSTOM_RULE = 'B368/S245';
 
 interface HistorySnapshot {
   cols: number;
@@ -42,7 +49,8 @@ interface HistorySnapshot {
   generation: number;
   grid: Uint8Array;
   age: Uint8Array;
-  ruleId: RuleId;
+  ruleSelection: RuleSelection;
+  customRuleNotation: string;
   boundaryMode: BoundaryMode;
 }
 
@@ -62,7 +70,7 @@ export interface ImportRLEResult {
   height: number;
   resized: boolean;
   rule?: string;
-  matchedRuleId?: RuleId | null;
+  matchedRuleId?: RuleSelection | null;
 }
 
 export interface UseGameOfLifeReturn {
@@ -70,7 +78,10 @@ export interface UseGameOfLifeReturn {
   isRunning: boolean;
   speedFps: number;
   boundaryMode: BoundaryMode;
-  ruleId: RuleId;
+  ruleSelection: RuleSelection;
+  customRuleNotation: string;
+  customRuleError: string | null;
+  activeRule: RuleDefinition;
   showGrid: boolean;
   showTrails: boolean;
   colorByAge: boolean;
@@ -103,9 +114,11 @@ export interface UseGameOfLifeReturn {
   redo: () => void;
   exportRLE: () => string;
   importRLE: (rawText: string) => ImportRLEResult;
+  createShareLink: () => string;
   setSpeedFps: (fps: number) => void;
   setBoundaryMode: (mode: BoundaryMode) => void;
-  setRuleId: (rule: RuleId) => void;
+  setRuleSelection: (rule: RuleSelection) => void;
+  setCustomRuleNotation: (notation: string) => void;
   setShowGrid: (show: boolean) => void;
   setShowTrails: (show: boolean) => void;
   setColorByAge: (color: boolean) => void;
@@ -123,36 +136,77 @@ function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(val)));
 }
 
+function readInitialShareState() {
+  if (typeof window === 'undefined') return null;
+  const shared = decodeShareHash(window.location.hash);
+  if (!shared) return null;
+  const cols = clamp(Math.max(shared.cols, shared.width + 4), MIN_GRID_SIZE, MAX_GRID_SIZE);
+  const rows = clamp(Math.max(shared.rows, shared.height + 4), MIN_GRID_SIZE, MAX_GRID_SIZE);
+  const matched = findRuleIdByNotation(shared.ruleNotation);
+  const ruleSelection: RuleSelection = matched ?? 'custom';
+  const customRuleNotation = matched ? DEFAULT_CUSTOM_RULE : shared.ruleNotation;
+  return {
+    ...shared,
+    cols,
+    rows,
+    ruleSelection,
+    customRuleNotation,
+    rule: resolveRule(ruleSelection, customRuleNotation),
+  };
+}
+
 /**
  * Manages Conway's Game of Life (and B/S rule variants) using mutable Uint8Array
  * double buffers inside refs, plus ref-backed Undo/Redo history snapshots.
  */
 export function useGameOfLife(): UseGameOfLifeReturn {
-  const [dimensions, setDimensions] = useState<GridDimensions>(DEFAULT_GRID_SIZE);
+  const [initialShare] = useState(readInitialShareState);
+
+  const initialCols = initialShare?.cols ?? DEFAULT_GRID_SIZE.cols;
+  const initialRows = initialShare?.rows ?? DEFAULT_GRID_SIZE.rows;
+  const initialSpeed = initialShare?.speedFps ?? DEFAULT_SPEED_FPS;
+  const initialBoundary: BoundaryMode = initialShare?.boundaryMode ?? 'wrap';
+  const initialRuleSelection: RuleSelection = initialShare?.ruleSelection ?? 'conway';
+  const initialCustomRule = initialShare?.customRuleNotation ?? DEFAULT_CUSTOM_RULE;
+  const initialTheme: ThemeId = initialShare?.themeId ?? 'mint';
+  const initialPop = initialShare
+    ? initialShare.cells.length
+    : PATTERN_MAP['gosper-gun'].cells.length;
+
+  const [dimensions, setDimensions] = useState<GridDimensions>({
+    cols: initialCols,
+    rows: initialRows,
+  });
   const [isRunning, setIsRunning] = useState(false);
-  const [speedFps, setSpeedFpsState] = useState(DEFAULT_SPEED_FPS);
-  const [boundaryMode, setBoundaryModeState] = useState<BoundaryMode>('wrap');
-  const [ruleId, setRuleIdState] = useState<RuleId>('conway');
+  const [speedFps, setSpeedFpsState] = useState(initialSpeed);
+  const [boundaryMode, setBoundaryModeState] = useState<BoundaryMode>(initialBoundary);
+  const [ruleSelection, setRuleSelectionState] =
+    useState<RuleSelection>(initialRuleSelection);
+  const [customRuleNotation, setCustomRuleNotationState] = useState(initialCustomRule);
+  const [customRuleError, setCustomRuleError] = useState<string | null>(null);
   const [showGrid, setShowGridState] = useState(true);
   const [showTrails, setShowTrailsState] = useState(true);
   const [colorByAge, setColorByAgeState] = useState(true);
-  const [themeId, setThemeIdState] = useState<ThemeId>('mint');
+  const [themeId, setThemeIdState] = useState<ThemeId>(initialTheme);
   const [toolMode, setToolModeState] = useState<ToolMode>('draw');
   const [stampPatternId, setStampPatternIdState] = useState<PatternId>('glider');
   const [stampRotation, setStampRotationState] = useState<RotationQuarter>(0);
   const [randomDensity, setRandomDensityState] = useState(DEFAULT_RANDOM_DENSITY);
-  const [activePattern, setActivePattern] = useState<PatternId | null>('gosper-gun');
+  const [activePattern, setActivePattern] = useState<PatternId | null>(
+    initialShare ? null : 'gosper-gun',
+  );
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
 
-  const initialPop = PATTERN_MAP['gosper-gun'].cells.length;
+  const activeRule = resolveRule(ruleSelection, customRuleNotation);
+
   const buffersRef = useRef<GameOfLifeBuffers>({
-    current: createGridBuffer(DEFAULT_GRID_SIZE.cols, DEFAULT_GRID_SIZE.rows),
-    next: createGridBuffer(DEFAULT_GRID_SIZE.cols, DEFAULT_GRID_SIZE.rows),
-    age: createGridBuffer(DEFAULT_GRID_SIZE.cols, DEFAULT_GRID_SIZE.rows),
-    trails: createGridBuffer(DEFAULT_GRID_SIZE.cols, DEFAULT_GRID_SIZE.rows),
-    cols: DEFAULT_GRID_SIZE.cols,
-    rows: DEFAULT_GRID_SIZE.rows,
+    current: createGridBuffer(initialCols, initialRows),
+    next: createGridBuffer(initialCols, initialRows),
+    age: createGridBuffer(initialCols, initialRows),
+    trails: createGridBuffer(initialCols, initialRows),
+    cols: initialCols,
+    rows: initialRows,
   });
   const initializedRef = useRef(false);
 
@@ -161,14 +215,18 @@ export function useGameOfLife(): UseGameOfLifeReturn {
     population: initialPop,
     actualFps: 0,
     tickMs: 0,
-    density: initialPop / (DEFAULT_GRID_SIZE.cols * DEFAULT_GRID_SIZE.rows),
+    density: initialPop / (initialCols * initialRows),
   });
 
   const generationRef = useRef(0);
   const populationRef = useRef(initialPop);
-  const speedFpsRef = useRef(DEFAULT_SPEED_FPS);
-  const boundaryModeRef = useRef<BoundaryMode>('wrap');
-  const ruleIdRef = useRef<RuleId>('conway');
+  const speedFpsRef = useRef(initialSpeed);
+  const boundaryModeRef = useRef<BoundaryMode>(initialBoundary);
+  const ruleSelectionRef = useRef<RuleSelection>(initialRuleSelection);
+  const customRuleNotationRef = useRef(initialCustomRule);
+  const activeRuleRef = useRef<RuleDefinition>(
+    initialShare?.rule ?? RULE_MAP.conway,
+  );
   const isRunningRef = useRef(false);
   const hoverCellRef = useRef<CellCoord | null>(null);
   const renderVersionRef = useRef(0);
@@ -203,7 +261,8 @@ export function useGameOfLife(): UseGameOfLifeReturn {
       generation: generationRef.current,
       grid: new Uint8Array(buf.current),
       age: new Uint8Array(buf.age),
-      ruleId: ruleIdRef.current,
+      ruleSelection: ruleSelectionRef.current,
+      customRuleNotation: customRuleNotationRef.current,
       boundaryMode: boundaryModeRef.current,
     };
   }, []);
@@ -239,9 +298,16 @@ export function useGameOfLife(): UseGameOfLifeReturn {
       if (prev.cols !== snap.cols || prev.rows !== snap.rows) {
         setDimensions({ cols: snap.cols, rows: snap.rows });
       }
-      if (ruleIdRef.current !== snap.ruleId) {
-        ruleIdRef.current = snap.ruleId;
-        setRuleIdState(snap.ruleId);
+      if (
+        ruleSelectionRef.current !== snap.ruleSelection ||
+        customRuleNotationRef.current !== snap.customRuleNotation
+      ) {
+        ruleSelectionRef.current = snap.ruleSelection;
+        customRuleNotationRef.current = snap.customRuleNotation;
+        activeRuleRef.current = resolveRule(snap.ruleSelection, snap.customRuleNotation);
+        setRuleSelectionState(snap.ruleSelection);
+        setCustomRuleNotationState(snap.customRuleNotation);
+        setCustomRuleError(null);
       }
       if (boundaryModeRef.current !== snap.boundaryMode) {
         boundaryModeRef.current = snap.boundaryMode;
@@ -252,19 +318,6 @@ export function useGameOfLife(): UseGameOfLifeReturn {
     },
     [requestDraw],
   );
-
-  useEffect(() => {
-    if (initializedRef.current) return;
-    initializedRef.current = true;
-    const buf = buffersRef.current;
-    stampPattern(buf.current, buf.cols, buf.rows, PATTERN_MAP['gosper-gun'].cells, {
-      clearFirst: true,
-      age: buf.age,
-      trails: buf.trails,
-    });
-    populationRef.current = countPopulation(buf.current);
-    requestDraw();
-  }, [requestDraw]);
 
   const pushStatsSnapshot = useCallback((force = false) => {
     const now = performance.now();
@@ -283,10 +336,26 @@ export function useGameOfLife(): UseGameOfLifeReturn {
     });
   }, []);
 
+  useEffect(() => {
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+    const buf = buffersRef.current;
+    const cells = initialShare
+      ? initialShare.cells
+      : PATTERN_MAP['gosper-gun'].cells;
+    stampPattern(buf.current, buf.cols, buf.rows, cells, {
+      clearFirst: true,
+      age: buf.age,
+      trails: buf.trails,
+    });
+    populationRef.current = countPopulation(buf.current);
+    requestDraw();
+  }, [initialShare, requestDraw]);
+
   const performTick = useCallback(() => {
     const buf = buffersRef.current;
-    const activeRule =
-      ruleIdRef.current === 'conway' ? undefined : RULE_MAP[ruleIdRef.current];
+    const rule =
+      ruleSelectionRef.current === 'conway' ? undefined : activeRuleRef.current;
     const t0 = performance.now();
     const { population } = stepGeneration(
       buf.current,
@@ -296,7 +365,7 @@ export function useGameOfLife(): UseGameOfLifeReturn {
       boundaryModeRef.current,
       buf.age,
       buf.trails,
-      activeRule,
+      rule,
     );
     const dt = performance.now() - t0;
 
@@ -539,13 +608,13 @@ export function useGameOfLife(): UseGameOfLifeReturn {
 
   const exportRLE = useCallback((): string => {
     const buf = buffersRef.current;
-    const rule = RULE_MAP[ruleIdRef.current];
+    const rule = activeRuleRef.current;
     const name = activePattern
       ? PATTERN_MAP[activePattern].name
       : `${rule.name} (${buf.cols}x${buf.rows}, Gen ${generationRef.current})`;
     return encodeRLE(buf.current, buf.cols, buf.rows, {
       name,
-      comment: `Exported from Game of Life v3 · Pop ${populationRef.current}`,
+      comment: `Exported from Game of Life v4 · Pop ${populationRef.current}`,
       rule: rule.notation,
     });
   }, [activePattern]);
@@ -561,10 +630,25 @@ export function useGameOfLife(): UseGameOfLifeReturn {
       isRunningRef.current = false;
       pushUndoSnapshot();
 
-      const matchedRuleId = findRuleIdByNotation(decoded.rule);
+      let matchedRuleId: RuleSelection | null = findRuleIdByNotation(decoded.rule);
       if (matchedRuleId) {
-        ruleIdRef.current = matchedRuleId;
-        setRuleIdState(matchedRuleId);
+        ruleSelectionRef.current = matchedRuleId;
+        activeRuleRef.current = RULE_MAP[matchedRuleId];
+        setRuleSelectionState(matchedRuleId);
+        setCustomRuleError(null);
+      } else {
+        try {
+          const custom = createCustomRule(decoded.rule);
+          matchedRuleId = 'custom';
+          ruleSelectionRef.current = 'custom';
+          customRuleNotationRef.current = custom.notation;
+          activeRuleRef.current = custom;
+          setRuleSelectionState('custom');
+          setCustomRuleNotationState(custom.notation);
+          setCustomRuleError(null);
+        } catch {
+          matchedRuleId = null;
+        }
       }
 
       let buf = buffersRef.current;
@@ -611,6 +695,22 @@ export function useGameOfLife(): UseGameOfLifeReturn {
     [pushStatsSnapshot, pushUndoSnapshot, requestDraw],
   );
 
+  const createShareLink = useCallback((): string => {
+    const buf = buffersRef.current;
+    const { url, hash } = buildShareUrl(buf.current, {
+      cols: buf.cols,
+      rows: buf.rows,
+      ruleNotation: activeRuleRef.current.notation,
+      boundaryMode: boundaryModeRef.current,
+      themeId,
+      speedFps: speedFpsRef.current,
+    });
+    if (typeof window !== 'undefined' && window.history?.replaceState) {
+      window.history.replaceState(null, '', hash);
+    }
+    return url;
+  }, [themeId]);
+
   const setSpeedFps = useCallback((fps: number) => {
     const next = clamp(fps, MIN_SPEED_FPS, MAX_SPEED_FPS);
     speedFpsRef.current = next;
@@ -626,9 +726,35 @@ export function useGameOfLife(): UseGameOfLifeReturn {
     [requestDraw],
   );
 
-  const setRuleId = useCallback((rule: RuleId) => {
-    ruleIdRef.current = rule;
-    setRuleIdState(rule);
+  const setRuleSelection = useCallback((selection: RuleSelection) => {
+    ruleSelectionRef.current = selection;
+    setRuleSelectionState(selection);
+    if (selection === 'custom') {
+      try {
+        activeRuleRef.current = createCustomRule(customRuleNotationRef.current);
+        setCustomRuleError(null);
+      } catch (err) {
+        activeRuleRef.current = RULE_MAP.conway;
+        setCustomRuleError(err instanceof Error ? err.message : 'Invalid rule notation.');
+      }
+    } else {
+      activeRuleRef.current = RULE_MAP[selection];
+      setCustomRuleError(null);
+    }
+  }, []);
+
+  const setCustomRuleNotation = useCallback((notation: string) => {
+    customRuleNotationRef.current = notation;
+    setCustomRuleNotationState(notation);
+    try {
+      const parsed = createCustomRule(notation);
+      ruleSelectionRef.current = 'custom';
+      activeRuleRef.current = parsed;
+      setRuleSelectionState('custom');
+      setCustomRuleError(null);
+    } catch (err) {
+      setCustomRuleError(err instanceof Error ? err.message : 'Invalid rule notation.');
+    }
   }, []);
 
   const setShowGrid = useCallback(
@@ -718,7 +844,10 @@ export function useGameOfLife(): UseGameOfLifeReturn {
     isRunning,
     speedFps,
     boundaryMode,
-    ruleId,
+    ruleSelection,
+    customRuleNotation,
+    customRuleError,
+    activeRule,
     showGrid,
     showTrails,
     colorByAge,
@@ -747,9 +876,11 @@ export function useGameOfLife(): UseGameOfLifeReturn {
     redo,
     exportRLE,
     importRLE,
+    createShareLink,
     setSpeedFps,
     setBoundaryMode,
-    setRuleId,
+    setRuleSelection,
+    setCustomRuleNotation,
     setShowGrid,
     setShowTrails,
     setColorByAge,

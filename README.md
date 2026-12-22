@@ -1,12 +1,14 @@
-# Conway's Game of Life (v3)
+# Conway's Game of Life (v4)
 
 A high-performance, dark-mode retro-futuristic **Conway's Game of Life & Cellular Automaton Studio** built with **React**, **TypeScript**, **Tailwind CSS v4**, **HTML5 Canvas**, and **Vite**.
 
 ## Features
 
-- **Alternate Cellular Automaton Rules (B/S Notation)**
-  - Fast `Uint8Array` lookup-table engine supporting **Conway (`B3/S23`)**, **HighLife (`B36/S23`)**, **Day & Night (`B3678/S34678`)**, **Seeds (`B2/S`)**, and **Maze (`B3/S12345`)**.
-  - RLE import/export preserves and automatically matches the active rule.
+- **Shareable Pattern URL Links**
+  - One-click **Share** button encodes the live board (RLE body), grid size, rule notation (including custom rules), boundary mode, color theme, and speed into a URL-safe `#s=...` hash fragment and copies it to the clipboard. Opening the link hydrates the exact state automatically.
+- **Custom & Alternate Cellular Automaton Rules (B/S Notation)**
+  - Fast `Uint8Array` lookup-table engine supporting **Conway (`B3/S23`)**, **HighLife (`B36/S23`)**, **Day & Night (`B3678/S34678`)**, **Seeds (`B2/S`)**, **Maze (`B3/S12345`)**, and **Custom B/S…** (accepts `B368/S245` or `245/368` with live validation).
+  - RLE import/export preserves built-in and custom rule notations automatically.
 - **Undo / Redo History**
   - Up to `40` lightweight grid snapshots (`Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`) across draw strokes, stamps, steps, clear, seed, presets, RLE imports, grid resizes, and Play runs.
 - **PNG Snapshot Export**
@@ -40,18 +42,20 @@ src/
   types/life.ts            # Strict types, theme palettes, camera & tool types
   engine/
     simulation.ts          # Pure Uint8Array cellular automaton engine
-    rules.ts               # B/S rule notation parser & Uint8Array lookup masks
+    rules.ts               # B/S rule notation parser & custom Uint8Array lookup masks
     patterns.ts            # Classic pattern coordinate definitions
     rle.ts                 # RLE encode/decode codec & 90° rotation helper
+    shareUrl.ts            # URL-hash `#s=...` share link codec
     simulation.test.ts     # Vitest unit tests for Conway rules & patterns
-    rules.test.ts          # Vitest unit tests for HighLife, Seeds, Maze & parser
+    rules.test.ts          # Vitest unit tests for built-in/custom rules & parser
     rle.test.ts            # Vitest unit tests for RLE round-trips & rotation
+    shareUrl.test.ts       # Vitest unit tests for share URL encoding/hydration
   canvas/renderer.ts       # Cached Canvas 2D renderer, culling, themes & ghost preview
-  hooks/useGameOfLife.ts   # Double-buffer loop, Undo/Redo stack, rules & RLE I/O
+  hooks/useGameOfLife.ts   # Double-buffer loop, Undo/Redo, rules, RLE & share URLs
   components/
     StatsDashboard.tsx     # Generation, population, FPS, and tick ms bar
-    LifeCanvas.tsx         # Draw/Stamp/Pan tools, wheel zoom & PNG export
-    ControlPanel.tsx       # Transport, Undo/Redo, RLE, Rule selector & themes
+    LifeCanvas.tsx         # Draw/Stamp/Pan tools, wheel zoom, PNG & Share buttons
+    ControlPanel.tsx       # Transport, Undo/Redo, RLE, Rule selector/input & themes
     PatternPresets.tsx     # 2x2 preset cards with SVG previews & Replace/Stamp toggle
     RLEModal.tsx           # Import/export RLE modal dialog
   App.tsx                  # Layout shell, theme CSS vars & global shortcuts
