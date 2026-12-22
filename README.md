@@ -1,9 +1,11 @@
-# Conway's Game of Life (v4)
+# Conway's Game of Life (v5)
 
 A high-performance, dark-mode retro-futuristic **Conway's Game of Life & Cellular Automaton Studio** built with **React**, **TypeScript**, **Tailwind CSS v4**, **HTML5 Canvas**, and **Vite**.
 
 ## Features
 
+- **Live Population History Sparkline**
+  - Compact inline SVG trendline inside the **Population** telemetry card tracking the last `60` generations (min/peak tooltip, themed stroke & gradient fill) with zero extra hot-loop allocations.
 - **Shareable Pattern URL Links**
   - One-click **Share** button encodes the live board (RLE body), grid size, rule notation (including custom rules), boundary mode, color theme, and speed into a URL-safe `#s=...` hash fragment and copies it to the clipboard. Opening the link hydrates the exact state automatically.
 - **Custom & Alternate Cellular Automaton Rules (B/S Notation)**

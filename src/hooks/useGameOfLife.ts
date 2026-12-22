@@ -216,10 +216,12 @@ export function useGameOfLife(): UseGameOfLifeReturn {
     actualFps: 0,
     tickMs: 0,
     density: initialPop / (initialCols * initialRows),
+    populationHistory: [initialPop],
   });
 
   const generationRef = useRef(0);
   const populationRef = useRef(initialPop);
+  const popHistoryRef = useRef<number[]>([initialPop]);
   const speedFpsRef = useRef(initialSpeed);
   const boundaryModeRef = useRef<BoundaryMode>(initialBoundary);
   const ruleSelectionRef = useRef<RuleSelection>(initialRuleSelection);
@@ -291,8 +293,10 @@ export function useGameOfLife(): UseGameOfLifeReturn {
         cols: snap.cols,
         rows: snap.rows,
       };
+      const pop = countPopulation(snap.grid);
       generationRef.current = snap.generation;
-      populationRef.current = countPopulation(snap.grid);
+      populationRef.current = pop;
+      popHistoryRef.current = [pop];
       smoothedTickMsRef.current = 0;
 
       if (prev.cols !== snap.cols || prev.rows !== snap.rows) {
@@ -333,6 +337,7 @@ export function useGameOfLife(): UseGameOfLifeReturn {
       actualFps: isRunningRef.current ? actualFpsRef.current : 0,
       tickMs: smoothedTickMsRef.current,
       density: total > 0 ? populationRef.current / total : 0,
+      populationHistory: popHistoryRef.current.slice(),
     });
   }, []);
 
@@ -348,7 +353,9 @@ export function useGameOfLife(): UseGameOfLifeReturn {
       age: buf.age,
       trails: buf.trails,
     });
-    populationRef.current = countPopulation(buf.current);
+    const pop = countPopulation(buf.current);
+    populationRef.current = pop;
+    popHistoryRef.current = [pop];
     requestDraw();
   }, [initialShare, requestDraw]);
 
@@ -376,6 +383,11 @@ export function useGameOfLife(): UseGameOfLifeReturn {
 
     generationRef.current += 1;
     populationRef.current = population;
+    const hist = popHistoryRef.current;
+    hist.push(population);
+    if (hist.length > 60) {
+      hist.shift();
+    }
     smoothedTickMsRef.current =
       smoothedTickMsRef.current === 0 ? dt : smoothedTickMsRef.current * 0.8 + dt * 0.2;
     tickCountWindowRef.current += 1;
@@ -496,6 +508,7 @@ export function useGameOfLife(): UseGameOfLifeReturn {
     clearGrid(buf.current, buf.age, buf.trails);
     generationRef.current = 0;
     populationRef.current = 0;
+    popHistoryRef.current = [0];
     smoothedTickMsRef.current = 0;
     setActivePattern(null);
     requestDraw();
@@ -510,6 +523,7 @@ export function useGameOfLife(): UseGameOfLifeReturn {
       const pop = randomizeGrid(buf.current, targetDensity, buf.age, buf.trails);
       generationRef.current = 0;
       populationRef.current = pop;
+      popHistoryRef.current = [pop];
       smoothedTickMsRef.current = 0;
       setActivePattern(null);
       requestDraw();
@@ -573,6 +587,7 @@ export function useGameOfLife(): UseGameOfLifeReturn {
 
       generationRef.current = 0;
       populationRef.current = pop;
+      popHistoryRef.current = [pop];
       smoothedTickMsRef.current = 0;
       setActivePattern(patternId);
       setStampPatternIdState(patternId);
@@ -614,7 +629,7 @@ export function useGameOfLife(): UseGameOfLifeReturn {
       : `${rule.name} (${buf.cols}x${buf.rows}, Gen ${generationRef.current})`;
     return encodeRLE(buf.current, buf.cols, buf.rows, {
       name,
-      comment: `Exported from Game of Life v4 · Pop ${populationRef.current}`,
+      comment: `Exported from Game of Life v5 · Pop ${populationRef.current}`,
       rule: rule.notation,
     });
   }, [activePattern]);
@@ -677,6 +692,7 @@ export function useGameOfLife(): UseGameOfLifeReturn {
 
       generationRef.current = 0;
       populationRef.current = pop;
+      popHistoryRef.current = [pop];
       smoothedTickMsRef.current = 0;
       setActivePattern(null);
       requestDraw();

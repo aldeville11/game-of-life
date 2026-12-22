@@ -135,7 +135,7 @@ export function App() {
                 <h1 className="text-base font-bold tracking-[0.04em] text-slate-100 sm:text-lg">
                   Game of Life{' '}
                   <span className="font-mono text-xs font-medium text-slate-500">
-                    // v4
+                    // v5
                   </span>
                 </h1>
                 <p className="font-mono text-[10px] text-slate-400 sm:text-[11px]">

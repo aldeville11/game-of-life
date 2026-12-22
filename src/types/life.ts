@@ -121,6 +121,7 @@ export interface SimulationStats {
   actualFps: number;
   tickMs: number;
   density: number;
+  populationHistory: ReadonlyArray<number>;
 }
 
 export interface GhostPreview {
