@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: #070a0e;
+    color: #e6edf3;
+    font-family: var(--font-sans);
+  }
+}
+
+/* Custom precision range slider */
+.retro-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: #1c2633;
+  outline: none;
+  cursor: pointer;
+}
+
+.retro-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--accent, #38f2b8);
+  border: 1px solid var(--accent-bright, #d6fff2);
+  box-shadow: 0 0 8px var(--accent-glow, rgba(56, 242, 184, 0.35));
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+.retro-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+  background: var(--accent-bright, #69ffd0);
+}
+
+.retro-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--accent, #38f2b8);
+  border: 1px solid var(--accent-bright, #d6fff2);
+  box-shadow: 0 0 8px var(--accent-glow, rgba(56, 242, 184, 0.35));
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+.retro-slider:focus-visible {
+  outline: 2px solid var(--accent, #38f2b8);
+  outline-offset: 4px;
+}
+
+/* Subtle dark scrollbar for side panel */
+aside::-webkit-scrollbar {
+  width: 6px;
+}
+
+aside::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+aside::-webkit-scrollbar-thumb {
+  background: #233040;
+  border-radius: 9999px;
+}
+
+aside::-webkit-scrollbar-thumb:hover {
+  background: #314359;
+}
